@@ -25,6 +25,7 @@ OP_UserCreatorSubscriptions = "7qcGrVKpcooih_VvJLA1ng/UserCreatorSubscriptions"
 OP_UserMedia = "vFPc2LVIu7so2uA_gHQAdg/UserMedia"
 OP_Bookmarks = "-LGfdImKeQz0xS_jjUwzlA/Bookmarks"
 OP_GenericTimelineById = "CT0YFEFf5GOYa5DJcxM91w/GenericTimelineById"
+OP_UserArticlesTweets = "HIuN0YutLwjWbjdMbwx0KQ/UserArticlesTweets"
 
 GQL_URL = "https://x.com/i/api/graphql"
 GQL_FEATURES = {  # search values here (view source) https://x.com/
@@ -125,7 +126,7 @@ class API:
                     params["variables"]["cursor"] = cur
                 if queue in ("SearchTimeline", "ListLatestTweetsTimeline"):
                     params["fieldToggles"] = {"withArticleRichContentState": False}
-                if queue in ("UserMedia",):
+                if queue in ("UserMedia", "UserArticlesTweets"):
                     params["fieldToggles"] = {"withArticlePlainText": False}
 
                 rep = await client.get(f"{GQL_URL}/{op}", params=encode_params(params))
@@ -399,6 +400,33 @@ class API:
 
     async def user_tweets_and_replies(self, uid: int, limit=-1, kv: KV = None):
         async with aclosing(self.user_tweets_and_replies_raw(uid, limit=limit, kv=kv)) as gen:
+            async for rep in gen:
+                for x in parse_tweets(rep.json(), limit):
+                    yield x
+
+    # user_articles  (X Articles / Notes)
+    # Fetch raw GraphQL responses for a user's Articles (formerly Twitter Notes).
+    # Uses the same query operation as other tweet-fetching methods but targets long-form posts.
+
+    async def user_articles_raw(self, uid: int, limit=-1, kv: KV = None):
+        op = OP_UserArticlesTweets
+        kv = {
+            "userId": str(uid),
+            "count": 40,                       
+            "includePromotedContent": True,
+            "withVoice": True,
+            "withV2Timeline": True,
+            **(kv or {}),
+        }
+        ft = {
+            "articles_preview_enabled": True,
+        }
+        async with aclosing(self._gql_items(op, kv, limit=limit, ft=ft)) as gen:
+            async for x in gen:
+                yield x
+
+    async def user_articles(self, uid: int, limit=-1, kv: KV = None):
+        async with aclosing(self.user_articles_raw(uid, limit=limit, kv=kv)) as gen:
             async for rep in gen:
                 for x in parse_tweets(rep.json(), limit):
                     yield x

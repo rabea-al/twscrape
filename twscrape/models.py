@@ -190,6 +190,11 @@ class Tweet(JSONTrait):
     sourceLabel: str | None = None
     card: Union[None, "SummaryCard", "PollCard", "BroadcastCard", "AudiospaceCard"] = None
     possibly_sensitive: bool | None = None
+    hasArticle: bool = False
+    articleTitle: Optional[str] = None
+    articlePreview: Optional[str] = None
+    articleId: Optional[str] = None
+    articleUrl: Optional[str] = None
     _type: str = "snscrape.modules.twitter.Tweet"
 
     # todo:
@@ -253,6 +258,24 @@ class Tweet(JSONTrait):
             possibly_sensitive=obj.get("possibly_sensitive", None),
         )
 
+        # If an article object exists, mark the tweet as an article and capture its title, preview, and URL.
+        article_obj = (((obj.get("article") or {}).get("article_results") or {}).get("result") or {})
+        if article_obj:
+            doc.hasArticle = True
+            doc.articleTitle = article_obj.get("title")
+            doc.articlePreview = article_obj.get("preview_text")
+            doc.articleId = article_obj.get("rest_id")
+
+            doc.articleUrl = None
+            for u in (get_or(obj, "entities.urls", []) or []):
+                if "x.com/i/article/" in (u.get("expanded_url") or ""):
+                    doc.articleUrl = u.get("expanded_url")
+                    break
+            if not doc.articleUrl and doc.articleId:
+                doc.articleUrl = f"https://x.com/i/article/{doc.articleId}"
+        else:
+            doc.hasArticle = False
+
         # issue #42 – restore full rt text
         rt = doc.retweetedTweet
         if rt is not None and rt.user is not None and doc.rawContent.endswith("…"):
@@ -261,6 +284,10 @@ class Tweet(JSONTrait):
                 doc.rawContent = rt_msg
 
         return doc
+
+    def __repr__(self):
+        mark = " 📝Article" if getattr(self, "hasArticle", False) else ""
+        return f"<Tweet {self.id}{mark}>"
 
 
 @dataclass
